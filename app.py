@@ -83,7 +83,7 @@ def fmt_eta(seconds):
 
 
 def base_opts():
-    return {
+    opts = {
         "noplaylist": False,
         "quiet": True,
         "no_warnings": True,
@@ -94,6 +94,16 @@ def base_opts():
             }
         },
     }
+    cookies = os.environ.get("YTDLP_COOKIES", "").strip()
+    if cookies:
+        path = Path(cookies)
+        if path.exists():
+            opts["cookiefile"] = str(path)
+        else:
+            cookie_path = DOWNLOAD_DIR / "cookies.txt"
+            cookie_path.write_text(cookies)
+            opts["cookiefile"] = str(cookie_path)
+    return opts
 
 
 @app.route("/healthz")

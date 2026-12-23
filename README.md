@@ -29,7 +29,13 @@ Files land in `~/Downloads` by default. Override with `YT_DOWNLOAD_DIR`.
    when `RAILWAY_ENVIRONMENT` is set.
 
 Variables: `PORT` (set by Railway), `DATA_DIR` (optional), `SECRET_KEY` (recommended),
-`YT_DOWNLOAD_DIR` (optional override).
+`YT_DOWNLOAD_DIR` (optional override), `YTDLP_COOKIES` (optional).
+
+`YTDLP_COOKIES` fixes YouTube's "confirm you're not a bot" block that hits
+datacenter IPs. Set it to either a path to a Netscape cookies.txt file or the
+raw cookie text. Export cookies from youtube.com while logged in (e.g. the
+"Get cookies.txt LOCALLY" browser extension), then paste the contents as the
+Railway variable value.
 
 ## Notes
 
