@@ -88,6 +88,11 @@ def base_opts():
         "quiet": True,
         "no_warnings": True,
         "outtmpl": str(DOWNLOAD_DIR / "%(title)s [%(id)s].%(ext)s"),
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["tv", "android_vr", "mweb", "web"],
+            }
+        },
     }
 
 
