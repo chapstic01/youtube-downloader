@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YouTube Downloader</title>
+<style>
+  :root {
+    --bg: #0f1115; --card: #181b22; --line: #2a2f3a;
+    --text: #e8eaf0; --dim: #9aa1af; --accent: #ff4b4b; --ok: #43c96b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, sans-serif;
+  }
+  .wrap { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--dim); margin: 0 0 24px; font-size: 13px; }
+  .row { display: flex; gap: 8px; }
+  input[type=url] {
+    flex: 1; padding: 12px 14px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--card); color: var(--text);
+    font-size: 15px;
+  }
+  button {
+    padding: 12px 18px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--card); color: var(--text); cursor: pointer; font-size: 15px;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 16px; margin-top: 20px;
+  }
+  .info { display: flex; gap: 14px; align-items: flex-start; }
+  .info img { width: 160px; border-radius: 8px; }
+  .info h2 { font-size: 16px; margin: 0 0 6px; }
+  .meta { color: var(--dim); font-size: 13px; }
+  .controls { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+  select {
+    padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text);
+  }
+  label { color: var(--dim); font-size: 14px; display: flex; gap: 6px; align-items: center; }
+  .job { margin-top: 12px; }
+  .job .name { font-size: 14px; margin-bottom: 6px; word-break: break-all; }
+  .bar { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); width: 0%; transition: width .3s; }
+  .job.done .bar > div { background: var(--ok); }
+  .job .stats { color: var(--dim); font-size: 12px; margin-top: 4px; }
+  .err { color: #ff8080; font-size: 13px; margin-top: 10px; white-space: pre-wrap; }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .stack input {
+    padding: 12px 14px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text);
+    font-size: 15px;
+  }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap" id="authWrap">
+  <div class="card" id="authCard" style="margin-top:0">
+    <h2 style="margin:0 0 12px;font-size:18px">Sign in</h2>
+    <div class="stack">
+      <input type="email" id="email" placeholder="Email">
+      <input type="password" id="password" placeholder="Password (8+ chars)">
+      <div class="row">
+        <button class="primary" id="loginBtn">Sign in</button>
+        <button id="registerBtn">Create account</button>
+      </div>
+    </div>
+    <div class="err hidden" id="authErr"></div>
+  </div>
+</div>
+
+<div class="wrap hidden" id="appWrap">
+  <h1>YouTube Downloader <button id="logoutBtn" style="float:right;padding:6px 12px;font-size:13px">Sign out</button></h1>
+  <p class="sub">Paste a video or playlist link. Files land in your downloads folder.</p>
+
+  <div class="row">
+    <input type="url" id="url" placeholder="https://www.youtube.com/watch?v=..." autofocus>
+    <button id="check">Check</button>
+  </div>
+
+  <div class="card hidden" id="infoCard">
+    <div class="info">
+      <img id="thumb" class="hidden" alt="">
+      <div>
+        <h2 id="title"></h2>
+        <div class="meta" id="meta"></div>
+      </div>
+    </div>
+    <div class="controls">
+      <label>Quality
+        <select id="quality"></select>
+      </label>
+      <label><input type="checkbox" id="audio"> Audio only (mp3)</label>
+      <button class="primary" id="go">Download</button>
+    </div>
+  </div>
+
+  <div class="err hidden" id="err"></div>
+
+  <div id="jobs"></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let pollTimer = null;
+
+function showAuthErr(msg) {
+  $('authErr').textContent = msg;
+  $('authErr').classList.remove('hidden');
+}
+
+async function authCall(path) {
+  showAuthErr('');
+  const r = await fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      email: $('email').value.trim(),
+      password: $('password').value
+    })
+  });
+  const data = await r.json();
+  if (!r.ok) { showAuthErr(data.error || 'Something went wrong'); return; }
+  enterApp();
+}
+
+function enterApp() {
+  $('authWrap').classList.add('hidden');
+  $('appWrap').classList.remove('hidden');
+  refreshJobs();
+}
+
+$('loginBtn').addEventListener('click', () => authCall('/api/login'));
+$('registerBtn').addEventListener('click', () => authCall('/api/register'));
+$('password').addEventListener('keydown', e => { if (e.key === 'Enter') authCall('/api/login'); });
+$('logoutBtn').addEventListener('click', async () => {
+  await fetch('/api/logout', {method: 'POST'});
+  location.reload();
+});
+
+function showErr(msg) {
+  $('err').textContent = msg;
+  $('err').classList.remove('hidden');
+}
+
+async function check() {
+  showErr('');
+  const url = $('url').value.trim();
+  if (!url) return;
+  $('check').disabled = true;
+  try {
+    const r = await fetch('/api/info', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({url})
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Lookup failed');
+
+    $('infoCard').classList.remove('hidden');
+    $('title').textContent = data.title || '(untitled)';
+
+    const sel = $('quality');
+    sel.innerHTML = '';
+    if (data.kind === 'playlist') {
+      $('meta').textContent = `Playlist, ${data.count} videos`;
+      $('thumb').classList.add('hidden');
+      sel.innerHTML = '<option value="best">Best available</option>';
+    } else {
+      const dur = data.duration
+        ? `${Math.floor(data.duration / 60)}:${String(data.duration % 60).padStart(2, '0')}`
+        : '';
+      $('meta').textContent = [data.uploader, dur].filter(Boolean).join(' · ');
+      if (data.thumbnail) {
+        $('thumb').src = data.thumbnail;
+        $('thumb').classList.remove('hidden');
+      } else {
+        $('thumb').classList.add('hidden');
+      }
+      const heights = data.heights || [];
+      sel.innerHTML = '<option value="best">Best available</option>' +
+        heights.map(h => `<option value="${h}">${h}p</option>`).join('');
+    }
+  } catch (e) {
+    showErr(e.message);
+  } finally {
+    $('check').disabled = false;
+  }
+}
+
+async function startDownload() {
+  showErr('');
+  $('go').disabled = true;
+  try {
+    const r = await fetch('/api/download', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        url: $('url').value.trim(),
+        quality: $('quality').value,
+        audio: $('audio').checked
+      })
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Download failed to start');
+    addJob(data.id);
+    startPolling();
+  } catch (e) {
+    showErr(e.message);
+  } finally {
+    $('go').disabled = false;
+  }
+}
+
+function addJob(id) {
+  if (document.querySelector(`[data-job="${id}"]`)) return;
+  const div = document.createElement('div');
+  div.className = 'job card';
+  div.dataset.job = id;
+  div.innerHTML = `
+    <div class="name">Queued…</div>
+    <div class="bar"><div></div></div>
+    <div class="stats"></div>`;
+  $('jobs').prepend(div);
+}
+
+function renderJob(j) {
+  const div = document.querySelector(`[data-job="${j.id}"]`);
+  if (!div) return;
+  div.querySelector('.name').textContent = j.title || j.url;
+  div.querySelector('.bar > div').style.width = (j.percent || 0) + '%';
+  const stats = [];
+  if (j.status === 'downloading') stats.push(`${j.percent}% · ${j.speed} · eta ${j.eta || '?'}`);
+  if (j.status === 'done') { stats.push('Done'); div.classList.add('done'); }
+  if (j.status === 'error') { stats.push('Error'); div.classList.add('done'); }
+  if (j.filename) stats.push(j.filename.split('/').pop());
+  div.querySelector('.stats').textContent = stats.join(' · ');
+  if (j.status === 'error' && j.error) showErr(j.error);
+}
+
+async function refreshJobs() {
+  const r = await fetch('/api/jobs');
+  const list = await r.json();
+  if (!Array.isArray(list)) return;
+  list.forEach(renderJob);
+  const active = list.some(j => j.status === 'queued' || j.status === 'downloading');
+  if (!active && pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function startPolling() {
+  if (pollTimer) return;
+  pollTimer = setInterval(refreshJobs, 1500);
+  refreshJobs();
+}
+
+$('check').addEventListener('click', check);
+$('go').addEventListener('click', startDownload);
+$('url').addEventListener('keydown', e => { if (e.key === 'Enter') check(); });
+refreshJobs();
+</script>
+</body>
+</html>
